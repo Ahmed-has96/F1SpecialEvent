@@ -1,30 +1,29 @@
 using Microsoft.AspNetCore.Mvc;//gir klassen attributter som er nødvendig for å lage en kontroller
 using F1SpecialEventAPI.Models;//Inneholder data i fra modellen
-using F1SpecialEventAPI.Context;
-
-using Microsoft.EntityFrameworkCore;//Denne inneholder Dbcontext som brukes for å integrere databasen 
+using F1SpecialEventAPI.Services;
 namespace F1SpecialEventAPI.Controllers;
 
 [Route("api/[Controller]")]// Angir rute-URL for API-endepunktene.
 [ApiController]
 public class DriversController : ControllerBase
 {
-    private readonly DriverContext driverContext;// DatabaseContekst for å håndtere databasetransaksjoner.
+    private readonly DriverService driverService;
     private readonly ILogger<DriversController> logger;// Logger for å logge hendelser eller feil.
 
  // Konstruktør som initialiserer databasekonteksten
-    public DriversController(DriverContext _driverContext, ILogger<DriversController> _logger)
+    public DriversController(ILogger<DriversController> _logger, DriverService _driverService)
     {
-        driverContext = _driverContext;
         logger = _logger;
+        driverService = _driverService;
     }
+   
     // HTTP GET-metode for å hente alle sjåfører.
     [HttpGet]
     public async Task<IActionResult> Get()
     {
         try
         {   // Asynkront henter alle sjåfører fra databasen.
-            var drivers = await driverContext.Drivers.ToListAsync();
+            var drivers = await driverService.GetAllAsync();
             // Returnerer en return OK med listen over sjåfører.
             return Ok(drivers);
         }
@@ -40,7 +39,7 @@ public class DriversController : ControllerBase
     {
         try
         {   
-            var driver = await driverContext.Drivers.FindAsync(id);
+            var driver = await driverService.GetByIdAsync(id);
             if (driver == null)
             {
                 return NotFound();
@@ -55,11 +54,11 @@ public class DriversController : ControllerBase
     }
 
     [HttpGet("title/{name}")]
-    public async Task<IActionResult> GetDriverByName(string name)
+    public async Task<IActionResult> GetDriverByNameAsync(string name)
     {
         try
         {
-            var driver = await driverContext.Drivers.FirstOrDefaultAsync(d => d.Name == name);
+            var driver = await driverService.GetByNameAsync(name);
             if (driver == null)
             {
                 return NotFound("Ingen sjåfør funnet med det navnet.");
@@ -78,8 +77,7 @@ public class DriversController : ControllerBase
     {
         try
         {
-            driverContext.Drivers.Add(newDriver);
-            await driverContext.SaveChangesAsync();
+            await driverService.CreateAsync(newDriver);
             return Ok();
         }
         catch (Exception ex)
@@ -94,20 +92,26 @@ public class DriversController : ControllerBase
     {
         try
         {
-            var driver = await driverContext.Drivers.FindAsync(id);
-            if (driver == null)
+            bool deleted = await driverService.DeleteAsync(id); 
+            if (!deleted)
             {
                 return NotFound();
             }
-            driverContext.Drivers.Remove(driver);
-            await driverContext.SaveChangesAsync();
             return NoContent();
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "En feil oppstod ved sletting av sjåføren med ID: {DriverId}.", id);
-            return StatusCode(500, "En serverfeil oppstod ved forsøk på å slette sjåføren.");
-        }
+            logger.LogError(
+                ex, 
+                "En feil oppstod ved sletting av sjåføren med ID: {DriverId}.", 
+                
+            id);
+            return StatusCode(
+                500,
+                "en feil oppstod ved sletting av sjåføren med id: {DriverId}."
+            );
+            
+        }           
     }
 
 
@@ -116,16 +120,24 @@ public class DriversController : ControllerBase
 {
     try 
     {
-        driverContext.Entry(updatedDriver).State = EntityState.Modified;
-        await driverContext.SaveChangesAsync();
-        return NoContent();
+        bool Update = await driverService.UpdateAsync(updatedDriver);
+    
+        
+        if (!Update)
+            {
+                return NotFound();
+            }
+            return NoContent();
     }
-    catch 
+    catch (Exception ex)
     {
+        logger.LogError(
+            ex,
+            "Feil ved oppdatering av fører med ID: {DriverId}.",
+            updatedDriver.Id);
+
         return StatusCode(500);
     }
 }
-
-
 
 }
